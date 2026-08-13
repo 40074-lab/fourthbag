@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>震動偵測器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg-1: #0b0f17;
+    --bg-2: #131a26;
+    --panel: rgba(22, 30, 43, 0.75);
+    --panel-border: rgba(255,255,255,0.06);
+    --accent: #34e0a1;
+    --accent-glow: rgba(52, 224, 161, 0.35);
+    --warn: #ffc93c;
+    --danger: #ff4d5e;
+    --text: #eef3f8;
+    --muted: #7d8ba0;
+    --muted-2: #55617a;
+    font-size: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(1200px 600px at 50% -10%, #17233355, transparent),
+      linear-gradient(180deg, var(--bg-1), var(--bg-2));
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    overscroll-behavior: none;
+    user-select: none;
+    transition: background-color 0.15s ease;
+  }
+  .wrap {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 22px 16px 44px;
+  }
+  header { text-align: center; margin-bottom: 20px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--accent);
+    background: rgba(52,224,161,0.1);
+    border: 1px solid rgba(52,224,161,0.25);
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+    letter-spacing: 0.3px;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); }
+  .dot.live { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  h1 {
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0 0 4px;
+    letter-spacing: 0.2px;
+  }
+  .subtitle { color: var(--muted); font-size: 13px; }
+
+  .card {
+    background: var(--panel);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--panel-border);
+    border-radius: 20px;
+    padding: 22px 18px;
+    margin-bottom: 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+  }
+
+  .status-card { text-align: center; }
+  .big-number {
+    font-size: 58px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -1px;
+    transition: color 0.1s ease, text-shadow 0.15s ease;
+  }
+  .unit { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .unit b { color: var(--muted); font-weight: 600; }
+  .level-label {
+    margin-top: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 7px 16px;
+    border-radius: 999px;
+    display: inline-block;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .bar-outer {
+    width: 100%;
+    height: 20px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 18px;
+    position: relative;
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+  .bar-inner {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--warn) 70%, var(--danger));
+    transition: width 0.08s linear;
+    border-radius: 999px;
+  }
+  .peak-marker {
+    position: absolute;
+    top: -3px; bottom: -3px;
+    width: 3px;
+    border-radius: 2px;
+    background: #fff;
+    opacity: 0.9;
+    box-shadow: 0 0 6px rgba(255,255,255,0.6);
+  }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .stat { text-align: center; padding: 16px 10px; }
+  .stat .label { color: var(--muted); font-size: 11.5px; margin-bottom: 6px; letter-spacing: 0.2px; }
+  .stat .value { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+  canvas {
+    width: 100%;
+    height: 120px;
+    display: block;
+    border-radius: 14px;
+    background: rgba(0,0,0,0.25);
+  }
+
+  .section-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin: 4px 0 10px;
+  }
+
+  .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; }
+  .row .val { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  input[type=range] {
+    width: 100%;
+    accent-color: var(--accent);
+    height: 30px;
+  }
+  .hint { color: var(--muted-2); font-size: 11.5px; margin-top: 6px; line-height: 1.5; }
+
+  .toggle-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 2px;
+    font-size: 14px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+  }
+  .toggle-row:first-child { border-top: none; padding-top: 2px; }
+  .switch {
+    position: relative;
+    width: 46px; height: 27px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s;
+    flex-shrink: 0;
+  }
+  .switch.on { background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 3px; left: 3px;
+    width: 21px; height: 21px;
+    background: white;
+    border-radius: 50%;
+    transition: left 0.15s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .switch.on::after { left: 22px; }
+
+  .btn-row { display: flex; gap: 10px; margin-top: 4px; }
+  button {
+    border: none;
+    border-radius: 14px;
+    padding: 15px 10px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.06s ease, opacity 0.15s ease;
+    font-family: inherit;
+  }
+  button:active { transform: scale(0.97); }
+  #startBtn {
+    flex: 1.4;
+    background: linear-gradient(135deg, var(--accent), #23c98a);
+    color: #04231a;
+    box-shadow: 0 6px 18px rgba(52,224,161,0.25);
+  }
+  #resetBtn {
+    flex: 1;
+    background: rgba(255,255,255,0.06);
+    color: var(--text);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  #startBtn:disabled { opacity: 0.55; box-shadow: none; }
+
+  .export-btn {
+    width: 100%;
+    background: rgba(255,255,255,0.06);
+    color: var(--text);
+    border: 1px solid rgba(255,255,255,0.1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .export-btn.ready {
+    background: rgba(52,224,161,0.12);
+    border-color: rgba(52,224,161,0.35);
+    color: var(--accent);
+  }
+  .export-btn:disabled { opacity: 0.4; }
+  .log-count { color: var(--muted); font-size: 12px; text-align: center; margin-top: 8px; }
+
+  .footer-note {
+    text-align: center;
+    color: var(--muted-2);
+    font-size: 11.5px;
+    margin-top: 16px;
+    line-height: 1.7;
+    padding: 0 8px;
+  }
+
+  .flash-danger { background-color: #3a0000 !important; }
+  .flash-warn { background-color: #2e2200 !important; }
+</style>
+</head>
+<body id="body">
+<div class="wrap">
+  <header>
+    <div class="badge"><span class="dot" id="liveDot"></span><span id="badgeText">待機中</span></div>
+    <h1>📳 震動偵測器</h1>
+    <div class="subtitle">高靈敏度即時震動 / 晃動偵測</div>
+  </header>
+
+  <div class="card status-card">
+    <div class="big-number" id="bigNumber">0.00</div>
+    <div class="unit">g（重力加速度單位）　·　靈敏度 <b id="ampLabel">×10</b></div>
+    <div class="level-label" id="levelLabel">尚未開始</div>
+    <div class="bar-outer">
+      <div class="bar-inner" id="barInner"></div>
+      <div class="peak-marker" id="peakMarker" style="left:0%"></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card stat">
+      <div class="label">本次峰值</div>
+      <div class="value" id="peakValue">0.00</div>
+    </div>
+    <div class="card stat">
+      <div class="label">觸發次數</div>
+      <div class="value" id="triggerCount">0</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-title">即時波形</div>
+    <canvas id="chart"></canvas>
+  </div>
+
+  <div class="card">
+    <div class="row"><span>靈敏度倍率</span><span class="val" id="sensVal">×10</span></div>
+    <input type="range" id="sensRange" min="1" max="50" value="10" step="1">
+    <div class="hint">數值越大，越微小的晃動也能被偵測到（雜訊也會增加）</div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span>觸發警戒閾值</span><span class="val" id="threshVal">0.05 g</span></div>
+    <input type="range" id="threshRange" min="1" max="100" value="5" step="1">
+    <div class="hint">超過此震動量時會標記為「觸發」，並記錄一筆事件</div>
+  </div>
+
+  <div class="card" style="padding-top:14px; padding-bottom:6px;">
+    <div class="toggle-row">
+      <span>觸發時手機震動</span>
+      <div class="switch on" id="toggleVibrate"></div>
+    </div>
+    <div class="toggle-row">
+      <span>觸發時聲音警示</span>
+      <div class="switch" id="toggleSound"></div>
+    </div>
+    <div class="toggle-row">
+      <span>觸發時畫面閃爍</span>
+      <div class="switch on" id="toggleFlash"></div>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button id="startBtn">開始偵測</button>
+    <button id="resetBtn">重置數據</button>
+  </div>
+
+  <button class="export-btn" id="exportBtn" disabled>⬇️ 匯出 Excel 報表</button>
+  <div class="log-count" id="logCount">尚無觸發紀錄</div>
+
+  <div class="footer-note">
+    需允許瀏覽器讀取「動作與方向」感測器權限（iOS 會跳出授權提示）。<br>
+    建議將手機平放於欲偵測的桌面 / 物體上以獲得最佳靈敏度。<br>
+    匯出的 Excel 會包含每次觸發的時間、原始 g 值與放大後數值。
+  </div>
+</div>
+
+<script>
+(function(){
+  const bigNumber = document.getElementById('bigNumber');
+  const levelLabel = document.getElementById('levelLabel');
+  const badgeText = document.getElementById('badgeText');
+  const liveDot = document.getElementById('liveDot');
+  const barInner = document.getElementById('barInner');
+  const peakMarker = document.getElementById('peakMarker');
+  const peakValueEl = document.getElementById('peakValue');
+  const triggerCountEl = document.getElementById('triggerCount');
+  const sensRange = document.getElementById('sensRange');
+  const sensVal = document.getElementById('sensVal');
+  const ampLabel = document.getElementById('ampLabel');
+  const threshRange = document.getElementById('threshRange');
+  const threshVal = document.getElementById('threshVal');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const exportBtn = document.getElementById('exportBtn');
+  const logCount = document.getElementById('logCount');
+  const body = document.getElementById('body');
+  const toggleVibrate = document.getElementById('toggleVibrate');
+  const toggleSound = document.getElementById('toggleSound');
+  const toggleFlash = document.getElementById('toggleFlash');
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d');
+
+  let sensitivity = 10;
+  let threshold = 0.05;
+  let peak = 0;
+  let triggerCount = 0;
+  let lastTriggerTime = 0;
+  let flashOn = true;
+  let vibrateOn = true;
+  let soundOn = false;
+  let running = false;
+  let history = [];
+  let sessionStart = null;
+  let eventLog = [];
+  const HISTORY_LEN = 150;
+
+  let baseline = { x: null, y: null, z: null };
+  const BASELINE_ALPHA = 0.02;
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * devicePixelRatio;
+    canvas.height = rect.height * devicePixelRatio;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  setTimeout(resizeCanvas, 50);
+
+  sensRange.addEventListener('input', () => {
+    sensitivity = parseInt(sensRange.value, 10);
+    sensVal.textContent = '×' + sensitivity;
+    ampLabel.textContent = '×' + sensitivity;
+  });
+
+  threshRange.addEventListener('input', () => {
+    threshold = parseInt(threshRange.value, 10) / 100;
+    threshVal.textContent = threshold.toFixed(2) + ' g';
+  });
+
+  function setupToggle(el, initial, onChange) {
+    let state = initial;
+    el.classList.toggle('on', state);
+    el.addEventListener('click', () => {
+      state = !state;
+      el.classList.toggle('on', state);
+      onChange(state);
+    });
+  }
+  setupToggle(toggleVibrate, true, v => vibrateOn = v);
+  setupToggle(toggleSound, false, v => soundOn = v);
+  setupToggle(toggleFlash, true, v => flashOn = v);
+
+  function updateLogCount() {
+    if (eventLog.length === 0) {
+      logCount.textContent = '尚無觸發紀錄';
+      exportBtn.disabled = true;
+      exportBtn.classList.remove('ready');
+    } else {
+      logCount.textContent = `已記錄 ${eventLog.length} 筆觸發事件，可匯出`;
+      exportBtn.disabled = false;
+      exportBtn.classList.add('ready');
+    }
+  }
+
+  resetBtn.addEventListener('click', () => {
+    peak = 0;
+    triggerCount = 0;
+    history = [];
+    eventLog = [];
+    sessionStart = null;
+    peakValueEl.textContent = '0.00';
+    triggerCountEl.textContent = '0';
+    peakMarker.style.left = '0%';
+    updateLogCount();
+  });
+
+  exportBtn.addEventListener('click', () => {
+    if (eventLog.length === 0) return;
+
+    const rows = eventLog.map((e, i) => ({
+      '編號': i + 1,
+      '時間': e.time,
+      '經過秒數': e.elapsedSec,
+      '原始震動值 (g)': e.rawG,
+      '放大後數值 (×靈敏度)': e.amplifiedG,
+      '靈敏度倍率': e.sensitivity,
+      '警戒等級': e.level
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 6 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 10 }, { wch: 12 }
+    ];
+
+    const summaryWs = XLSX.utils.aoa_to_sheet([
+      ['震動偵測報表摘要'],
+      [],
+      ['總觸發次數', eventLog.length],
+      ['本次峰值 (放大後)', peak.toFixed(3)],
+      ['目前靈敏度倍率', sensitivity],
+      ['觸發警戒閾值 (g)', threshold],
+      ['報表產生時間', new Date().toLocaleString('zh-TW')]
+    ]);
+    summaryWs['!cols'] = [{ wch: 20 }, { wch: 24 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, summaryWs, '摘要');
+    XLSX.utils.book_append_sheet(wb, ws, '觸發紀錄');
+
+    const now = new Date();
+    const fname = `震動偵測報表_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}.xlsx`;
+    XLSX.writeFile(wb, fname);
+  });
+
+  let audioCtx = null;
+  function beep() {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 1200;
+      gain.gain.value = 0.15;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+      osc.stop(audioCtx.currentTime + 0.2);
+    } catch(e) {}
+  }
+
+  function handleMotion(event) {
+    const acc = event.accelerationIncludingGravity || event.acceleration;
+    if (!acc || acc.x === null) return;
+
+    if (baseline.x === null) {
+      baseline.x = acc.x; baseline.y = acc.y; baseline.z = acc.z;
+    } else {
+      baseline.x += (acc.x - baseline.x) * BASELINE_ALPHA;
+      baseline.y += (acc.y - baseline.y) * BASELINE_ALPHA;
+      baseline.z += (acc.z - baseline.z) * BASELINE_ALPHA;
+    }
+
+    const dx = acc.x - baseline.x;
+    const dy = acc.y - baseline.y;
+    const dz = acc.z - baseline.z;
+    const magnitude = Math.sqrt(dx*dx + dy*dy + dz*dz) / 9.81;
+
+    const amplified = magnitude * sensitivity;
+
+    bigNumber.textContent = amplified.toFixed(2);
+
+    history.push(amplified);
+    if (history.length > HISTORY_LEN) history.shift();
+    drawChart();
+
+    const barPct = Math.min(100, amplified * 40);
+    barInner.style.width = barPct + '%';
+
+    if (amplified > peak) {
+      peak = amplified;
+      peakValueEl.textContent = peak.toFixed(2);
+      peakMarker.style.left = Math.min(100, peak * 40) + '%';
+    }
+
+    let level = '待機中', color = 'var(--accent)';
+    if (magnitude >= threshold * 4) {
+      level = '強烈震動！'; color = 'var(--danger)';
+    } else if (magnitude >= threshold) {
+      level = '偵測到震動'; color = 'var(--warn)';
+    } else if (magnitude >= threshold * 0.3) {
+      level = '輕微晃動'; color = 'var(--accent)';
+    }
+    levelLabel.textContent = level;
+    levelLabel.style.color = color;
+    bigNumber.style.color = color;
+    bigNumber.style.textShadow = amplified > threshold * sensitivity ? `0 0 24px ${color}` : 'none';
+
+    const now = Date.now();
+    if (magnitude >= threshold && now - lastTriggerTime > 300) {
+      lastTriggerTime = now;
+      triggerCount++;
+      triggerCountEl.textContent = triggerCount;
+
+      const elapsedSec = sessionStart ? ((now - sessionStart) / 1000).toFixed(1) : '0.0';
+      eventLog.push({
+        time: new Date(now).toLocaleTimeString('zh-TW', { hour12: false }),
+        elapsedSec: elapsedSec,
+        rawG: magnitude.toFixed(4),
+        amplifiedG: amplified.toFixed(3),
+        sensitivity: sensitivity,
+        level: magnitude >= threshold * 4 ? '強烈震動' : '一般觸發'
+      });
+      updateLogCount();
+
+      if (vibrateOn && navigator.vibrate) {
+        navigator.vibrate(magnitude >= threshold * 4 ? [80,40,80] : 60);
+      }
+      beep();
+      if (flashOn) {
+        body.classList.remove('flash-warn', 'flash-danger');
+        body.classList.add(magnitude >= threshold * 4 ? 'flash-danger' : 'flash-warn');
+        setTimeout(() => body.classList.remove('flash-warn', 'flash-danger'), 180);
+      }
+    }
+  }
+
+  function drawChart() {
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h/2);
+    ctx.lineTo(w, h/2);
+    ctx.stroke();
+
+    if (history.length < 2) return;
+
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#34e0a1');
+    grad.addColorStop(1, '#ffc93c');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.5 * devicePixelRatio;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    const stepX = w / (HISTORY_LEN - 1);
+    const startIdx = HISTORY_LEN - history.length;
+    for (let i = 0; i < history.length; i++) {
+      const x = (startIdx + i) * stepX;
+      const val = Math.min(history[i], 3);
+      const y = h/2 - (val / 3) * (h/2 - 4);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  startBtn.addEventListener('click', async () => {
+    if (running) return;
+
+    if (typeof DeviceMotionEvent !== 'undefined' &&
+        typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        const perm = await DeviceMotionEvent.requestPermission();
+        if (perm !== 'granted') {
+          alert('需要授權「動作與方向」感測器才能偵測震動');
+          return;
+        }
+      } catch (e) {
+        alert('無法取得感測器授權：' + e.message);
+        return;
+      }
+    }
+
+    if (!('DeviceMotionEvent' in window)) {
+      alert('此瀏覽器 / 裝置不支援動作感測器');
+      return;
+    }
+
+    window.addEventListener('devicemotion', handleMotion);
+    running = true;
+    sessionStart = Date.now();
+    startBtn.textContent = '偵測中…';
+    startBtn.disabled = true;
+    levelLabel.textContent = '監控中';
+    badgeText.textContent = '即時監控中';
+    liveDot.classList.add('live');
+  });
+
+})();
+</script>
+</body>
+</html>
